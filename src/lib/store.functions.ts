@@ -160,13 +160,18 @@ export const startCardPayment = createServerFn({ method: "POST" })
     let order: Awaited<ReturnType<typeof createOrder>> | undefined;
     try {
       const { createCheckoutSession } = await import("@/lib/stripe.server");
+      const { resolveTrustedCheckoutOrigin } = await import("@/lib/checkout-origin.server");
       const { getRequest } = await import("@tanstack/react-start/server");
+      const origin = resolveTrustedCheckoutOrigin(
+        getRequest().url,
+        process.env["NODE_ENV"] !== "production",
+      );
       order = await createOrder(data);
       const session = await createCheckoutSession({
         orderReference: order.reference,
         amountKobo: Math.round(order.total * 100),
         email: data.customer.email || undefined,
-        origin: new URL(getRequest().url).origin,
+        origin,
       });
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { error } = await supabaseAdmin
@@ -207,14 +212,19 @@ export const startPaystackPayment = createServerFn({ method: "POST" })
     let order: Awaited<ReturnType<typeof createOrder>> | undefined;
     try {
       const { createPaystackReturnProof, initializePaystackPayment } = await import("@/lib/paystack.server");
-      order = await createOrder(data);
+      const { resolveTrustedCheckoutOrigin } = await import("@/lib/checkout-origin.server");
       const { getRequest } = await import("@tanstack/react-start/server");
+      const origin = resolveTrustedCheckoutOrigin(
+        getRequest().url,
+        process.env["NODE_ENV"] !== "production",
+      );
+      order = await createOrder(data);
       const proof = await createPaystackReturnProof(order.reference);
       const payment = await initializePaystackPayment({
         reference: order.reference,
         amountKobo: Math.round(order.total * 100),
         email: data.customer.email || undefined,
-        callbackUrl: `${new URL(getRequest().url).origin}/checkout/callback?via=paystack`,
+        callbackUrl: `${origin}/checkout/callback?via=paystack`,
       });
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       const { error } = await supabaseAdmin

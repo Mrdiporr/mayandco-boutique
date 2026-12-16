@@ -1,5 +1,5 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { Building2, CheckCircle2, CreditCard, Loader2, MessageCircle, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { storefrontQuery } from "@/lib/store-queries";
 import { placeOrder, startCardPayment, startPaystackPayment } from "@/lib/store.functions";
 import { openWhatsApp } from "@/lib/whatsapp";
+import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/checkout")({
   loader: ({ context }) => context.queryClient.ensureQueryData(storefrontQuery),
@@ -22,7 +23,7 @@ export const Route = createFileRoute("/checkout")({
       {
         name: "description",
         content:
-          "Complete your MAY & CO. order by card, bank transfer or WhatsApp. Strictly pre-paid — no payment on delivery.",
+          "Sign in to complete your MAY & CO. order by card, bank transfer or WhatsApp. Strictly pre-paid — no payment on delivery.",
       },
       { property: "og:title", content: "Secure Checkout — MAY & CO." },
       {
@@ -60,11 +61,25 @@ function CheckoutPage() {
   const { data: store } = useSuspenseQuery(storefrontQuery);
   const settings = store.settings;
   const { lines, subtotal, clear } = useCart();
+  const navigate = useNavigate();
+  const [authStatus, setAuthStatus] = useState<"checking" | "signed-in" | "signed-out">("checking");
   const [details, setDetails] = useState<Details>(emptyDetails);
   const [errors, setErrors] = useState<Partial<Record<keyof Details, string>>>({});
   const [channel, setChannel] = useState<Channel>(settings.paystackEnabled ? "paystack" : "stripe");
   const [submitting, setSubmitting] = useState(false);
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void supabase.auth.getUser().then(({ data, error }) => {
+      if (active) setAuthStatus(!error && Boolean(data.user) ? "signed-in" : "signed-out");
+    }).catch(() => {
+      if (active) setAuthStatus("signed-out");
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const shipping = lines.length ? settings.shippingFee : 0;
   const total = subtotal + shipping;
@@ -118,6 +133,22 @@ function CheckoutPage() {
     ].join("\n");
 
   const submit = async () => {
+    if (authStatus !== "signed-in") {
+      await navigate({ to: "/auth", search: { next: "checkout" } });
+      return;
+    }
+    let signedIn = false;
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      signedIn = !error && Boolean(data.user);
+    } catch {
+      signedIn = false;
+    }
+    if (!signedIn) {
+      setAuthStatus("signed-out");
+      await navigate({ to: "/auth", search: { next: "checkout" } });
+      return;
+    }
     if (!validate()) return;
     setSubmitting(true);
     const payload = {
@@ -219,6 +250,37 @@ function CheckoutPage() {
           </p>
           <Button asChild className="mt-8 rounded-none px-10 py-6">
             <Link to="/new-arrivals">Explore New Drops</Link>
+          </Button>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (authStatus === "checking") {
+    return (
+      <Layout>
+        <div className="mx-auto max-w-3xl px-4 py-28 text-center sm:px-6">
+          <p role="status" className="text-sm text-muted-foreground">
+            Checking your sign-in before checkout…
+          </p>
+        </div>
+      </Layout>
+    );
+  }
+
+  if (authStatus === "signed-out") {
+    return (
+      <Layout>
+        <div className="mx-auto max-w-3xl px-4 py-28 text-center sm:px-6">
+          <p className="eyebrow text-muted-foreground">Secure checkout</p>
+          <h1 className="mt-3 font-display text-4xl md:text-5xl">Sign in to complete your order</h1>
+          <p className="mx-auto mt-4 max-w-xl text-sm text-muted-foreground">
+            Sign in or create an account before placing an order. Your bag will be here when you return.
+          </p>
+          <Button asChild className="mt-8 rounded-none px-10 py-6">
+            <Link to="/auth" search={{ next: "checkout" }}>
+              Sign in or create account
+            </Link>
           </Button>
         </div>
       </Layout>

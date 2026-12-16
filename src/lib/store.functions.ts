@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { publicSupabase } from "@/lib/supabase-public.server";
 import { mapProduct, type RawProduct } from "@/lib/store.mappers";
 import type { CatalogueItem, CategoryRecord, Product, StoreSettings } from "@/lib/products";
@@ -142,6 +143,7 @@ async function cancelUnpaidOrder(orderId: string) {
 }
 
 export const placeOrder = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) => orderInput.parse(data))
   .handler(async ({ data }) => {
     if (data.channel !== "transfer" && data.channel !== "whatsapp") {
@@ -153,6 +155,7 @@ export const placeOrder = createServerFn({ method: "POST" })
 
 /** Create the order server-side, then open a Stripe Checkout for its server-computed total. */
 export const startCardPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) =>
     orderInput.extend({ channel: z.literal("stripe") }).parse(data),
   )
@@ -205,6 +208,7 @@ export const verifyCardPayment = createServerFn({ method: "POST" })
 
 /** Create the order server-side, then open Paystack's secure payment window (card, transfer, USSD). */
 export const startPaystackPayment = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((data: unknown) =>
     orderInput.extend({ channel: z.literal("paystack") }).parse(data),
   )
